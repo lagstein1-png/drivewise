@@ -1,0 +1,4 @@
+# מפתחות לפיתוח מקומי - לעולם לא נכנסים ל-git
+.dev.vars
+.wrangler/
+node_modules/

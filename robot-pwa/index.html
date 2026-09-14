@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>רובוט מדבר</title>
+<meta name="theme-color" content="#0b0f1a">
+<meta name="description" content="רובוט תלת-ממד שמדבר עברית — PWA ב-Vanilla JS + Three.js">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+
+<style>
+  :root{
+    --bg:#0b0f1a; --panel:rgba(18,24,38,.82); --line:rgba(120,160,220,.22);
+    --txt:#e8eefc; --dim:#96a6c6; --accent:#27b8ea; --accent2:#7c5cff;
+    --ok:#2ecc71; --err:#ff5c6c;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--txt); overflow:hidden;
+    font-family:"Segoe UI",Rubik,Arial,system-ui,sans-serif;
+  }
+  #scene{position:fixed; inset:0; display:block; touch-action:none}
+
+  .hud{
+    position:fixed; inset:auto 0 0 0; z-index:5;
+    padding:12px 16px calc(16px + env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; align-items:center; gap:10px;
+    background:linear-gradient(to top, rgba(6,9,16,.9), rgba(6,9,16,0));
+  }
+  .bubble{
+    max-width:min(680px,92vw); width:max-content;
+    background:var(--panel); border:1px solid var(--line); border-radius:16px;
+    padding:10px 14px; font-size:16px; line-height:1.55;
+    backdrop-filter:blur(8px); text-align:center;
+    box-shadow:0 10px 30px rgba(0,0,0,.45);
+  }
+  .bubble:empty{display:none}
+  .row{display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:center}
+  button{
+    font-family:inherit; font-size:17px; font-weight:700; color:#04121a;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    border:0; border-radius:999px; padding:14px 26px; min-height:52px;
+    cursor:pointer; transition:transform .12s ease, filter .12s ease, box-shadow .2s;
+    box-shadow:0 8px 24px rgba(39,184,234,.28);
+  }
+  button:hover{filter:brightness(1.07)}
+  button:active{transform:scale(.97)}
+  button:disabled{opacity:.5; cursor:not-allowed; box-shadow:none}
+  button.ghost{
+    background:transparent; color:var(--txt);
+    border:1px solid var(--line); box-shadow:none; font-weight:600;
+    padding:12px 18px; min-height:48px; font-size:15px;
+  }
+  button.listening{
+    background:linear-gradient(135deg,#ff5c6c,#ff9f43); color:#1a0708;
+    animation:pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes pulse{50%{box-shadow:0 0 0 14px rgba(255,92,108,.12)}}
+
+  .status{
+    position:fixed; top:calc(12px + env(safe-area-inset-top)); inset-inline-start:12px; z-index:5;
+    display:flex; align-items:center; gap:8px;
+    background:var(--panel); border:1px solid var(--line); border-radius:999px;
+    padding:7px 14px; font-size:13px; color:var(--dim); backdrop-filter:blur(8px);
+  }
+  .dot{width:9px; height:9px; border-radius:50%; background:var(--dim); flex:none}
+  .dot.on{background:var(--ok); box-shadow:0 0 10px var(--ok)}
+  .dot.busy{background:var(--accent); box-shadow:0 0 10px var(--accent)}
+  .dot.err{background:var(--err); box-shadow:0 0 10px var(--err)}
+
+  .loader{
+    position:fixed; inset:0; z-index:9; display:grid; place-content:center; gap:14px;
+    justify-items:center; background:var(--bg); color:var(--dim);
+    transition:opacity .5s ease; font-size:15px;
+  }
+  .loader.hidden{opacity:0; pointer-events:none}
+  .spin{
+    width:42px; height:42px; border-radius:50%;
+    border:3px solid var(--line); border-top-color:var(--accent);
+    animation:spin 1s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  @media (max-width:420px){
+    button{font-size:16px; padding:13px 20px}
+    .bubble{font-size:15px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.01ms !important; transition-duration:.01ms !important}
+  }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+
+<body>
+  <canvas id="scene"></canvas>
+
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">טוען…</span></div>
+
+  <div class="hud">
+    <div class="bubble" id="bubble"></div>
+    <div class="row">
+      <button id="talkBtn" disabled>🎤 דבר איתי</button>
+      <button id="stopBtn" class="ghost">✋ עצור</button>
+    </div>
+  </div>
+
+  <div class="loader" id="loader">
+    <div class="spin"></div>
+    <div>מרכיב את הרובוט…</div>
+  </div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ============================================================
+   1. הגדרות
+   ============================================================ */
+
+// החלף בכתובת ה-Cloudflare Worker שלך, למשל:
+//   https://my-robot.<שם-המשתמש>.workers.dev
+const WORKER_URL = 'https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev';
+
+const LANG      = 'he-IL';
+const MODEL_URL = 'robot.glb';
+
+// ---- התאמת המודל לסצנה (עובד על כל GLB, בכל קנה מידה) ----
+const TARGET_HEIGHT = 2.4;    // גובה המודל ביחידות הסצנה אחרי הקטנה/הגדלה
+const FLOOR_Y       = -0.5;   // גובה הרצפה - שם מונחות הרגליים
+
+// ---- אנימציית הדיבור: שרשרת נסיגה לפי מה שקיים במודל ----
+const MORPH_RX  = /jawopen|mouthopen|viseme|mouth_open|jaw_open/i;  // 1. morph target
+const JAW_RX    = /jaw|לסת|chin|mouth|פה/i;                          // 2. עצם לסת
+const HEAD_RX   = /head|ראש|skull|neck/i;                            // 3. עצם ראש
+const JAW_OPEN  = 0.42;   // רדיאנים - פתיחת לסת מלאה
+const HEAD_NOD  = 0.13;   // רדיאנים - הנהון ראש (עדין יותר מלסת)
+const BOB_RISE  = 0.09;   // יחידות סצנה - קפיצת הגוף כשאין עצמות בכלל
+const JAW_SPEED = 13;     // מהירות התנודה הסינוסית
+
+/* ============================================================
+   2. אלמנטים ומצב
+   ============================================================ */
+
+const els = {
+  canvas: document.getElementById('scene'),
+  bubble: document.getElementById('bubble'),
+  talk:   document.getElementById('talkBtn'),
+  stop:   document.getElementById('stopBtn'),
+  dot:    document.getElementById('dot'),
+  status: document.getElementById('statusText'),
+  loader: document.getElementById('loader'),
+};
+
+const state = {
+  speaking:  false,   // speechSynthesis פעיל
+  listening: false,   // SpeechRecognition פעיל
+  thinking:  false,   // ממתין לתשובת ה-Worker
+  jawTarget: 0,       // 0..1 - כמה הלסת אמורה להיות פתוחה
+  jawValue:  0,       // ערך מוחלק
+};
+
+const history = [];   // [{role:'user'|'assistant', content:'...'}]
+
+function setStatus(text, kind){
+  els.status.textContent = text;
+  els.dot.className = 'dot' + (kind ? ' ' + kind : '');
+}
+function say(text){ els.bubble.textContent = text || ''; }
+
+/* ============================================================
+   3. סצנת תלת-ממד + תאורה
+   ============================================================ */
+
+const renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0f1a);
+scene.fog = new THREE.Fog(0x0b0f1a, 7, 18);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 1.3, 6);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.0, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.minDistance = 2.2;
+controls.maxDistance = 12;
+controls.maxPolarAngle = Math.PI * 0.52;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0x9fc4ff, 0x101828, 0.55));
+scene.add(new THREE.AmbientLight(0xffffff, 0.12));
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+keyLight.position.set(3.5, 6, 4);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.camera.near = 0.5;
+keyLight.shadow.camera.far = 20;
+keyLight.shadow.camera.left = -5;
+keyLight.shadow.camera.right = 5;
+keyLight.shadow.camera.top = 5;
+keyLight.shadow.camera.bottom = -5;
+keyLight.shadow.bias = -0.0012;
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0x7c5cff, 1.1);
+rimLight.position.set(-4, 3, -4);
+scene.add(rimLight);
+
+const fillLight = new THREE.PointLight(0x27b8ea, 7, 12, 2);
+fillLight.position.set(0, 1.6, 2.6);
+scene.add(fillLight);
+
+// תאורת סביבה (IBL) - בלעדיה מודלים עם חומרי PBR נראים שטוחים ואפורים
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(7, 64),
+  new THREE.MeshStandardMaterial({ color: 0x141b2b, roughness: 0.9, metalness: 0.1 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.5;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(14, 28, 0x27b8ea, 0x1d2740);
+grid.material.transparent = true;
+grid.material.opacity = 0.25;
+grid.position.y = -0.49;
+scene.add(grid);
+
+/* ============================================================
+   4. טעינת המודל + איתור עצם הלסת
+   ============================================================ */
+
+let rig       = null;   // מעטפת: כל הסיבובים והתנודות עליה, כדי שיהיו סביב מרכז המודל
+let model     = null;   // המודל עצמו מתוך ה-GLB
+let mouth     = null;   // "מנוע" אנימציית הדיבור שנבחר למודל הזה
+let mixer     = null;   // אנימציות שמגיעות בתוך קובץ ה-GLB
+let bobOffset = 0;      // תנועת גוף - רק כשאין ללסת ולראש עצמות
+
+// מחזיר את ההתאמה הטובה ביותר לשם: עצם אמיתית עדיפה, ואחריה השם הקצר ביותר
+// ("Jaw" עדיף על "JawMesh_low_poly")
+function findNode(root, rx){
+  const hits = [];
+  root.traverse(o => { if (rx.test(o.name || '')) hits.push(o); });
+  if (!hits.length) return null;
+  hits.sort((a, b) => (!!b.isBone - !!a.isBone) || (a.name.length - b.name.length));
+  return hits[0];
+}
+
+// בוחר איך הרובוט "מדבר", לפי מה שבאמת קיים במודל:
+// morph target -> עצם לסת -> עצם ראש -> תנועת גוף
+function buildMouth(root){
+  // 1. morph target (אווטארים כמו Ready Player Me)
+  let morph = null;
+  root.traverse(o => {
+    if (morph || !o.morphTargetDictionary) return;
+    for (const key in o.morphTargetDictionary){
+      if (MORPH_RX.test(key)){ morph = { mesh: o, i: o.morphTargetDictionary[key], key }; break; }
+    }
+  });
+  if (morph){
+    return {
+      kind: 'morph target "' + morph.key + '"',
+      apply: a => { morph.mesh.morphTargetInfluences[morph.i] = a; },
+    };
+  }
+
+  // 2. עצם לסת - סיבוב סביב ציר X
+  const jawNode = findNode(root, JAW_RX);
+  if (jawNode){
+    const rest = jawNode.rotation.x;
+    return {
+      kind: 'עצם לסת "' + jawNode.name + '"',
+      apply: a => { jawNode.rotation.x = rest + a * JAW_OPEN; },
+    };
+  }
+
+  // 3. עצם ראש - הנהון עדין במקום פתיחת פה
+  const headNode = findNode(root, HEAD_RX);
+  if (headNode){
+    const rx = headNode.rotation.x, rz = headNode.rotation.z;
+    return {
+      kind: 'עצם ראש "' + headNode.name + '"',
+      apply: (a, t) => {
+        headNode.rotation.x = rx + a * HEAD_NOD;
+        headNode.rotation.z = rz + Math.sin(t * 3.1) * a * HEAD_NOD * 0.35;
+      },
+    };
+  }
+
+  // 4. אין עצמות בכלל - כל הגוף מרחף מעלה-מטה
+  return {
+    kind: 'תנועת גוף (bobbing)',
+    apply: a => { bobOffset = a * BOB_RISE; },
+  };
+}
+
+// ממרכז את המודל בתוך המעטפת, מתאים את גודלו ומניח את הרגליים על הרצפה.
+// עובד על כל GLB - גם כזה שנבנה בסנטימטרים או שנקודת הציר שלו רחוקה מהמודל.
+function fitToScene(obj){
+  obj.updateWorldMatrix(true, true);
+  let box = new THREE.Box3().setFromObject(obj);
+  const size   = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+  if (!isFinite(maxDim) || maxDim <= 0){
+    console.warn('[robot] למודל אין נפח - מדלג על התאמת גודל');
+    return;
+  }
+
+  obj.scale.multiplyScalar(TARGET_HEIGHT / (size.y > 1e-4 ? size.y : maxDim));
+
+  obj.updateWorldMatrix(true, true);
+  box = new THREE.Box3().setFromObject(obj);
+  const center = box.getCenter(new THREE.Vector3());
+  obj.position.x -= center.x;                 // מרכוז אופקי מול ציר המעטפת
+  obj.position.z -= center.z;
+  obj.position.y += FLOOR_Y - box.min.y;      // הרגליים על הרצפה
+}
+
+// ממקם את המצלמה כך שכל המודל נכנס למסך — גם במסך צר של טלפון
+function frameRobot(){
+  if (!rig) return;
+  const box    = new THREE.Box3().setFromObject(rig);
+  const size   = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2;
+
+  const fitH = (size.y / 2) / Math.tan(halfFov);
+  const fitW = (size.x / 2) / Math.tan(halfFov) / camera.aspect;
+  const dist = Math.max(fitH, fitW) * 1.45;
+
+  controls.target.copy(center);
+  camera.position.set(center.x, center.y + size.y * 0.10, center.z + dist);
+  controls.minDistance = dist * 0.55;
+  controls.maxDistance = dist * 2.4;
+  controls.update();
+}
+
+new GLTFLoader().load(
+  MODEL_URL,
+  gltf => {
+    model = gltf.scene;
+
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = o.receiveShadow = true;
+      o.frustumCulled = false;   // מונע היעלמות פתאומית של מודלים עם skinning
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(m => { if (m && 'envMapIntensity' in m) m.envMapIntensity = 0.6; });
+    });
+
+    rig = new THREE.Group();
+    rig.add(model);
+    fitToScene(model);       // המודל מתמרכז בתוך המעטפת, שנשארת בראשית
+    scene.add(rig);
+    frameRobot();
+
+    // אנימציות שמגיעות בתוך הקובץ עצמו (idle, נשימה וכו')
+    if (gltf.animations?.length){
+      mixer = new THREE.AnimationMixer(model);
+      const clip = gltf.animations.find(c => /idle|stand|breath/i.test(c.name)) || gltf.animations[0];
+      mixer.clipAction(clip).play();
+      console.log('[robot] מנגן אנימציה:', clip.name || '(ללא שם)');
+    }
+
+    mouth = buildMouth(model);   // אחרי ה-mixer, כדי לתפוס את תנוחת הבסיס
+    console.log('[robot] אנימציית דיבור:', mouth.kind);
+
+    els.loader.classList.add('hidden');
+    els.talk.disabled = false;
+    setStatus('מוכן', 'on');
+    say('שלום! לחץ על "דבר איתי" ותשאל אותי משהו.');
+  },
+  undefined,
+  err => {
+    console.error('[robot] טעינת המודל נכשלה:', err);
+    els.loader.classList.add('hidden');
+    els.talk.disabled = false;
+    setStatus('המודל לא נטען', 'err');
+    say('לא הצלחתי לטעון את robot.glb, אבל אפשר עדיין לדבר איתי.');
+  }
+);
+
+/* ============================================================
+   5. לולאת האנימציה + Lip Sync
+   ============================================================ */
+
+const clock = new THREE.Clock();
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t  = clock.elapsedTime;
+
+  if (mixer) mixer.update(dt);   // קודם האנימציה מהקובץ, ואז אנחנו מעליה
+
+  // ---- Lip Sync: תנועה סינוסית בזמן דיבור ----
+  // שתי תדירויות מעורבבות כדי שהתנועה לא תיראה מכנית
+  const wave = state.speaking
+    ? (0.55 + 0.45 * Math.sin(t * JAW_SPEED)) * (0.7 + 0.3 * Math.sin(t * JAW_SPEED * 0.37 + 1.1))
+    : 0;
+  state.jawTarget = wave;
+  state.jawValue += (state.jawTarget - state.jawValue) * Math.min(1, dt * 18);   // החלקה
+
+  bobOffset = 0;
+  if (mouth) mouth.apply(state.jawValue, t);
+
+  if (rig){
+    rig.position.y = Math.sin(t * 1.3) * 0.025 + bobOffset;   // נשימה + bobbing
+    if (!mixer){   // יש אנימציה מהקובץ? לא מתערבים בסיבוב
+      rig.rotation.y = state.speaking ? rig.rotation.y * 0.92        // מתיישר כשמדבר
+                                      : Math.sin(t * 0.35) * 0.22;   // מתנדנד כשלא
+    }
+  }
+
+  fillLight.intensity = 7 + state.jawValue * 10;   // האור "נושם" עם הדיבור
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+let userMovedCamera = false;
+controls.addEventListener('start', () => { userMovedCamera = true; });
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  if (!userMovedCamera) frameRobot();   // אחרי שהמשתמש סובב - לא נוגעים במצלמה
+});
+
+/* ============================================================
+   6. דיבור - speechSynthesis
+   ============================================================ */
+
+let voices = [];
+function loadVoices(){ voices = speechSynthesis.getVoices() || []; }
+loadVoices();
+speechSynthesis.onvoiceschanged = loadVoices;
+
+function hebrewVoice(){
+  if (!voices.length) loadVoices();
+  return voices.find(v => /^he([-_]|$)/i.test(v.lang))
+      || voices.find(v => /^iw([-_]|$)/i.test(v.lang))
+      || null;
+}
+
+function speak(text){
+  if (!('speechSynthesis' in window) || !text) return;
+  speechSynthesis.cancel();
+
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang  = LANG;
+  u.rate  = 1.0;
+  u.pitch = 1.0;
+  const v = hebrewVoice();
+  if (v) u.voice = v;
+
+  u.onstart = () => { state.speaking = true;  setStatus('מדבר…', 'busy'); };
+  u.onend   = () => { state.speaking = false; setStatus('מוכן', 'on'); };
+  u.onerror = () => { state.speaking = false; setStatus('שגיאת הקראה', 'err'); };
+
+  speechSynthesis.speak(u);
+  // Chrome/Android לפעמים משהה את ההקראה הראשונה
+  setTimeout(() => { if (speechSynthesis.paused) speechSynthesis.resume(); }, 80);
+}
+
+/* ============================================================
+   7. האזנה - SpeechRecognition
+   ============================================================ */
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+
+if (SR){
+  recognition = new SR();
+  recognition.lang            = LANG;
+  recognition.continuous      = false;
+  recognition.interimResults  = true;
+  recognition.maxAlternatives = 1;
+
+  recognition.onstart = () => {
+    state.listening = true;
+    els.talk.classList.add('listening');
+    els.talk.textContent = '🔴 מקשיב…';
+    setStatus('מקשיב…', 'busy');
+    say('');
+  };
+
+  recognition.onresult = e => {
+    let interim = '', final = '';
+    for (let i = e.resultIndex; i < e.results.length; i++){
+      const r = e.results[i];
+      if (r.isFinal) final += r[0].transcript;
+      else interim += r[0].transcript;
+    }
+    if (interim) say('… ' + interim);
+    if (final.trim()) handleUserText(final.trim());
+  };
+
+  recognition.onerror = e => {
+    state.listening = false;
+    resetTalkButton();
+    const msg = {
+      'not-allowed':         'אין הרשאת מיקרופון',
+      'service-not-allowed': 'אין הרשאת מיקרופון',
+      'no-speech':           'לא שמעתי כלום',
+      'audio-capture':       'לא נמצא מיקרופון',
+      'network':             'אין חיבור לרשת',
+    }[e.error] || ('שגיאה: ' + e.error);
+    setStatus(msg, 'err');
+    say(msg + '. נסה שוב.');
+  };
+
+  recognition.onend = () => { state.listening = false; resetTalkButton(); };
+}
+
+function resetTalkButton(){
+  els.talk.classList.remove('listening');
+  els.talk.textContent = '🎤 דבר איתי';
+  if (!state.thinking && !state.speaking) setStatus('מוכן', 'on');
+}
+
+/* ============================================================
+   8. askAI - קריאת POST ל-Cloudflare Worker
+   ============================================================ */
+
+/**
+ * שולח את הודעת המשתמש ל-Worker ומחזיר את תשובת המודל כטקסט.
+ * ה-Worker אמור להחזיר JSON בצורה { "reply": "..." }
+ * (גם text / message / content נתמכים, וגם טקסט גולמי).
+ */
+async function askAI(message){
+  if (!WORKER_URL || WORKER_URL.includes('YOUR-WORKER-NAME')){
+    // אין Worker מוגדר עדיין - תשובת הדגמה מקומית כדי שהזרימה תעבוד
+    return 'עדיין לא חיברו אותי למוח. אמרת: ' + message;
+  }
+
+  const ctrl  = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const res = await fetch(WORKER_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message,
+        lang: LANG,
+        history: history.slice(-8),
+      }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+
+    const raw = await res.text();
+    let data;
+    try { data = JSON.parse(raw); } catch (_) { return raw.trim(); }
+    return (data.reply || data.text || data.message || data.content || '').toString().trim()
+        || 'קיבלתי תשובה ריקה מהשרת.';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ============================================================
+   9. חיבור הכל יחד
+   ============================================================ */
+
+async function handleUserText(text){
+  say('אתה: ' + text);
+  history.push({ role: 'user', content: text });
+
+  state.thinking = true;
+  setStatus('חושב…', 'busy');
+  els.talk.disabled = true;
+
+  let reply;
+  try {
+    reply = await askAI(text);
+  } catch (err){
+    console.error('[askAI]', err);
+    reply = err.name === 'AbortError'
+      ? 'לקח לי יותר מדי זמן לענות. נסה שוב.'
+      : 'לא הצלחתי להתחבר לשרת. בדוק את החיבור ונסה שוב.';
+  } finally {
+    state.thinking = false;
+    els.talk.disabled = false;
+  }
+
+  say(reply);
+  history.push({ role: 'assistant', content: reply });
+  speak(reply);
+}
+
+els.talk.addEventListener('click', () => {
+  if (!recognition){
+    const msg = 'הדפדפן הזה לא תומך בזיהוי דיבור. נסה Chrome או Edge.';
+    setStatus('אין זיהוי דיבור', 'err');
+    say(msg);
+    speak(msg);            // ההקראה עצמה כן עובדת ברוב הדפדפנים
+    return;
+  }
+  if (state.listening){ recognition.stop(); return; }
+  speechSynthesis.cancel();
+  state.speaking = false;
+  try { recognition.start(); } catch (_) { /* start כפול - מתעלמים */ }
+});
+
+els.stop.addEventListener('click', () => {
+  speechSynthesis.cancel();
+  state.speaking = false;
+  if (recognition && state.listening) recognition.stop();
+  setStatus('מוכן', 'on');
+});
+
+// שחרור נעילת האודיו בנייד: הקראה שקטה במגע הראשון
+addEventListener('pointerdown', function unlock(){
+  try {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0; u.lang = LANG;
+    speechSynthesis.speak(u);
+  } catch (_) {}
+}, { once: true });
+
+// נקודת בדיקה מה-console:
+//   robot.speak('שלום')    - הקראה + בדיקת סנכרון השפתיים
+//   robot.ask('מה השעה')   - מסלול מלא: Worker -> תשובה -> הקראה
+window.robot = {
+  speak, ask: handleUserText, askAI, state,
+  get model(){ return model; },
+  get rig(){ return rig; },
+  get mouthKind(){ return mouth && mouth.kind; },
+};
+
+/* ============================================================
+   10. Service Worker
+   ============================================================ */
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:'){
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js')
+      .catch(err => console.warn('[sw] רישום נכשל:', err));
+  });
+}
+</script>
+</body>
+</html>
