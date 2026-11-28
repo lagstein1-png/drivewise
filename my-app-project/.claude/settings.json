@@ -1,0 +1,27 @@
+
+{
+  "permissions": {
+    "defaultMode": "auto",
+    "allow": [
+      "Read(**)",
+      "Edit(**)",
+      "Write(**)",
+      "Bash(npm *)",
+      "Bash(node *)",
+      "Bash(ls *)",
+      "Bash(mkdir *)",
+      "Bash(cp *)",
+      "Bash(mv *)"
+    ],
+    "ask": [
+      "Bash(git push *)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Bash(sudo *)",
+      "Bash(rm -rf /)"
+    ]
+  },
+  "model": "claude-3-7-sonnet",
+  "ultracode": true
+}

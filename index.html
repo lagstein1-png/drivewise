@@ -1161,16 +1161,35 @@ function deckFromIds(ids, n){
     }));
 }
   function currentQ(){
-  if(!PROG.queue.length) buildQueue();
-  const id = PROG.queue[0];
-  return BANK.items.find(x => x.id === id) || null;
+  /* מזהה בראש התור שאינו במאגר (למשל שאלה מובנית שנשארה אחרי שהמאגר
+     המלא הגיע) החזיר null, והמסך חזר הביתה — שוב ושוב, כי המזהה נשאר
+     במקומו. מדלגים עליו. שני סבבים לכל היותר, כדי שלא תהיה לולאה. */
+  for(let round = 0; round < 2; round++){
+    if(!PROG.queue.length) buildQueue();
+    while(PROG.queue.length){
+      const q = BANK.items.find(x => x.id === PROG.queue[0]);
+      if(q) return q;
+      PROG.queue.shift();
+    }
+  }
+  return null;
 }
 
 /* מכניס את השאלה חזרה לתור, או מוציא אותה לגמרי.
    נכון → לסוף התור, כדי שתמיד תקבל שאלה חדשה.
    טעות → חוזרת מהר, כדי שתתקן בזמן שהיא עוד טרייה. */
 function scheduleNext(id, correct){
-  PROG.queue.shift();
+  /* מוציאים את השאלה שנענתה — לא את הראשונה בתור. אם התור נבנה מחדש
+     בזמן שהשאלה על המסך (המאגר המלא הגיע), הראשונה היא כבר שאלה אחרת
+     שהמשתמש לא ראה, ו-shift היה מוחק אותה. */
+  const at = PROG.queue.indexOf(id);
+  if(at !== -1) PROG.queue.splice(at, 1);
+  /* שאלה שכבר אינה במאגר לא חוזרת לתור */
+  if(!BANK.items.some(x => x.id === id)){
+    if(!PROG.queue.length) buildQueue();
+    saveProg();
+    return;
+  }
   const st = correct ? (PROG.streak[id] || 0) + 1 : 0;
   PROG.streak[id] = st;
 

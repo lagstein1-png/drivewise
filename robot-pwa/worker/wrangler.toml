@@ -1,0 +1,13 @@
+# הגדרות לפריסה דרך שורת הפקודה (wrangler).
+# מי שפורס דרך אתר Cloudflare - לא צריך את הקובץ הזה בכלל.
+
+name = "robot-worker"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+
+# את OPENAI_API_KEY לא כותבים כאן! הוא נשמר כ-Secret:
+#   npx wrangler secret put OPENAI_API_KEY
+#
+# משתנה לא-סודי שאפשר לשים כאן (רשות) - נעילת ה-Worker לאתר אחד:
+# [vars]
+# ALLOWED_ORIGIN = "https://lagstein1-png.github.io"

@@ -1,0 +1,128 @@
+{
+ "total_questions": 1273,
+ "already_have_hints": 310,
+ "missing": 963,
+ "batch_size": 75,
+ "batches": [
+  {
+   "file": "batch-01.json",
+   "category": "תמרורים",
+   "count": 75,
+   "with_image": 75,
+   "first": "q0015",
+   "last": "q0445"
+  },
+  {
+   "file": "batch-02.json",
+   "category": "תמרורים",
+   "count": 75,
+   "with_image": 74,
+   "first": "q0446",
+   "last": "q0546"
+  },
+  {
+   "file": "batch-03.json",
+   "category": "תמרורים",
+   "count": 75,
+   "with_image": 74,
+   "first": "q0547",
+   "last": "q0644"
+  },
+  {
+   "file": "batch-04.json",
+   "category": "תמרורים",
+   "count": 70,
+   "with_image": 66,
+   "first": "q0645",
+   "last": "q1803"
+  },
+  {
+   "file": "batch-05.json",
+   "category": "חוקי התנועה",
+   "count": 75,
+   "with_image": 29,
+   "first": "q0012",
+   "last": "q0171"
+  },
+  {
+   "file": "batch-06.json",
+   "category": "חוקי התנועה",
+   "count": 75,
+   "with_image": 16,
+   "first": "q0172",
+   "last": "q0308"
+  },
+  {
+   "file": "batch-07.json",
+   "category": "חוקי התנועה",
+   "count": 75,
+   "with_image": 26,
+   "first": "q0323",
+   "last": "q1210"
+  },
+  {
+   "file": "batch-08.json",
+   "category": "חוקי התנועה",
+   "count": 75,
+   "with_image": 4,
+   "first": "q1211",
+   "last": "q1720"
+  },
+  {
+   "file": "batch-09.json",
+   "category": "חוקי התנועה",
+   "count": 35,
+   "with_image": 1,
+   "first": "q1722",
+   "last": "q1798"
+  },
+  {
+   "file": "batch-10.json",
+   "category": "בטיחות",
+   "count": 75,
+   "with_image": 18,
+   "first": "q0142",
+   "last": "q0842"
+  },
+  {
+   "file": "batch-11.json",
+   "category": "בטיחות",
+   "count": 75,
+   "with_image": 50,
+   "first": "q0844",
+   "last": "q0945"
+  },
+  {
+   "file": "batch-12.json",
+   "category": "בטיחות",
+   "count": 75,
+   "with_image": 26,
+   "first": "q0946",
+   "last": "q1564"
+  },
+  {
+   "file": "batch-13.json",
+   "category": "בטיחות",
+   "count": 21,
+   "with_image": 1,
+   "first": "q1580",
+   "last": "q1791"
+  },
+  {
+   "file": "batch-14.json",
+   "category": "הכרת הרכב",
+   "count": 75,
+   "with_image": 1,
+   "first": "q0696",
+   "last": "q1468"
+  },
+  {
+   "file": "batch-15.json",
+   "category": "הכרת הרכב",
+   "count": 12,
+   "with_image": 1,
+   "first": "q1485",
+   "last": "q1789"
+  }
+ ]
+}
